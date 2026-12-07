@@ -1,2 +1,42 @@
 # financas-app
-Site do controle financeiro (sem dados)
+
+Site do controle financeiro. Este repositório tem só o código: nenhum dado financeiro fica aqui.
+Os dados ficam no repositório privado `financas-dados`, e o site lê e grava lá pela API do GitHub,
+usando um token que fica salvo apenas no navegador de quem usa.
+
+## Como usar
+
+1. Abra o site (GitHub Pages deste repositório).
+2. Em **Configurar**, informe o dono (`rodanrafael`), o repositório de dados (`financas-dados`) e um token:
+   - GitHub → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token
+   - Repository access: **Only select repositories** → `financas-dados`
+   - Permissions → Repository permissions → **Contents: Read and write**
+3. Pronto. Cada vez que você clica em **Salvar no GitHub**, o mês alterado vira um commit no repositório de dados,
+   então todo o histórico fica guardado e qualquer mudança pode ser desfeita.
+
+Use o token só em computador seu. Para tirar o acesso de um navegador, clique em **Remover token deste navegador**
+ou apague o token no GitHub.
+
+## Arquivos
+
+- `index.html` – estrutura da página
+- `style.css` – visual
+- `app.js` – toda a lógica: leitura/gravação no GitHub, cálculos, telas e exportação para Excel
+
+Não há etapa de build: é HTML, CSS e JavaScript puros. A única biblioteca externa é a SheetJS (exportar Excel), carregada do cdnjs.
+
+## Regras de cálculo (iguais às da planilha)
+
+- **Minha parte** de um item de fatura: `RAFAEL` = valor inteiro; `DIVIDIDO` = metade; `BIA`, `ELDER`, `HELYS` = 0.
+- **Bia me deve** = itens `BIA` + metade dos `DIVIDIDO`. Elder/Helys = itens deles.
+- **Compras novas** (limites) = minha parte de itens com data da compra a partir de 01/12/2026, exceto `ASSINATURA`.
+- **Espaço p/ compras novas Bradesco** = teto do Bradesco − compras novas já lançadas (nunca negativo).
+- **Débito pessoal** considerado = o maior entre o teto do mês e o gasto lançado.
+- **Sobra do mês** = entradas − contas PJ − contas PF − faturas (minha parte) − espaço Bradesco − débito − guardar.
+- **Saldo final** = saldo inicial + sobra. O saldo inicial de cada mês é o final do anterior, a não ser que esteja preenchido.
+- **Reserva** = reserva do mês anterior + guardar.
+
+## Criar o próximo mês
+
+No Painel, **Criar próximo mês** copia do último mês: salário, contas (avançando a parcela, ex.: 3/10 → 4/10, e
+retirando as que terminaram), assinaturas e as próximas parcelas das faturas. Confira e salve.

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src https://api.github.com; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Controle Financeiro</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Cormorant+Garamond:wght@600;700&family=DM+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">Controle Financeiro</div>
+  <nav id="nav"></nav>
+  <div class="actions">
+    <button id="btnExport" class="ghost" type="button">Baixar Excel</button>
+    <button id="btnConfig" class="ghost" type="button">Configurar</button>
+  </div>
+</header>
+<main id="app"><p class="muted pad">Carregando…</p></main>
+<div id="savebar" hidden>
+  <span id="saveMsg">Alterações não salvas</span>
+  <button id="btnDiscard" class="ghost" type="button">Descartar</button>
+  <button id="btnSave" type="button">Salvar no GitHub</button>
+</div>
+<div id="toast" hidden></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
