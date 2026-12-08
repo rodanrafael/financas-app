@@ -29,8 +29,32 @@ function parseNum(s) {
   const n = parseFloat(s);
   return isNaN(n) ? null : r2(n);
 }
-const numIn = v => (v == null ? '' : String(v).replace('.', ','));
+const numIn = v => (v == null ? '' : Number(v).toFixed(2).replace('.', ','));
 const uid = () => Math.random().toString(16).slice(2, 12);
+const CARD_NOME = { 'NUBANK PF': 'Nubank PF', 'NUBANK PJ': 'Nubank PJ', 'BRADESCO': 'Bradesco' };
+const PESSOAS = [['BIA', 'Bia'], ['ELDER', 'Elder'], ['HELYS', 'Helys']];
+function addMonths(k, d) { let [y, m] = k.split('-').map(Number); m += d; while (m > 12) { m -= 12; y++; } while (m < 1) { m += 12; y--; } return `${y}-${String(m).padStart(2, '0')}`; }
+function parseParc(s) { const m = /(\d+)\s*\/\s*(\d+)/.exec(s || ''); return m ? { k: +m[1], n: +m[2] } : null; }
+const normDesc = s => (s || '').trim().toUpperCase();
+// datas: guardadas como AAAA-MM-DD, mostradas como dd/mm/aa
+const isoToBR = s => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ''); return m ? `${m[3]}/${m[2]}/${m[1].slice(2)}` : (s || ''); };
+function brToIso(s) {
+  s = (s || '').trim(); if (!s) return '';
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/.exec(s); if (!m) return null;
+  const d = +m[1], mo = +m[2], y = m[3].length === 2 ? 2000 + +m[3] : +m[3];
+  if (y < 2020 || y > 2099 || mo < 1 || mo > 12 || d < 1 || d > new Date(y, mo, 0).getDate()) return null;
+  return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+function maskDate(e) {
+  if (e.inputType && e.inputType.startsWith('delete')) return;
+  let v = e.target.value.replace(/\D/g, '').slice(0, 6);
+  if (v.length > 4) v = v.slice(0, 2) + '/' + v.slice(2, 4) + '/' + v.slice(4); else if (v.length > 2) v = v.slice(0, 2) + '/' + v.slice(2);
+  e.target.value = v;
+}
+function cellDate(value, onSet) {
+  return h('input', { class: 'date', inputmode: 'numeric', placeholder: 'dd/mm/aa', maxlength: '8', value: isoToBR(value), oninput: maskDate,
+    onchange: e => { const iso = brToIso(e.target.value); if (iso === null) { e.target.classList.add('bad'); return toast('Data inválida. Use dd/mm/aa, por exemplo 05/12/26.', true); } onSet(iso); } });
+}
 function h(tag, attrs, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
@@ -79,6 +103,19 @@ async function loadAll() {
     out[f.name.slice(0, 7)] = { data: JSON.parse(b64dec(j.content)), sha: j.sha, dirty: false };
   }));
   months = out;
+  normalize();
+}
+// Liga as parcelas de uma mesma compra entre os meses (campo "grupo") e passa os acertos para o formato por cartão.
+function normalize() {
+  for (const k of keys()) {
+    const d = months[k].data, ap = d.acertos_pagos || {}, nap = {};
+    for (const [p] of PESSOAS) for (const c of CARDS) { const kk = `${p}|${c}`; nap[kk] = kk in ap ? !!ap[kk] : !!ap[p]; }
+    d.acertos_pagos = nap;
+    for (const c of CARDS) for (const it of d.faturas[c] || []) {
+      const pp = parseParc(it.parcela);
+      if (pp && !it.grupo) it.grupo = ['g', c, addMonths(k, -(pp.k - 1)), normDesc(it.descricao), it.valor, it.quem, pp.n].join('|');
+    }
+  }
 }
 async function saveMonth(key) {
   const m = months[key];
@@ -109,13 +146,13 @@ function computeAll() {
     R.entradas = sum(d.entradas, x => x.valor);
     R.pj = sum(d.contas.filter(x => x.conta === 'PJ'), x => x.valor);
     R.pf = sum(d.contas.filter(x => x.conta === 'PF'), x => x.valor);
-    R.bia = 0; R.elder = 0; R.helys = 0; R.fatMinha = 0;
+    R.bia = 0; R.elder = 0; R.helys = 0; R.fatMinha = 0; R.dev = { BIA: {}, ELDER: {}, HELYS: {} };
     for (const c of CARDS) {
       const it = d.faturas[c] || [];
       const C = { total: sum(it, x => x.valor), minha: sum(it, x => shares(x).minha), bia: sum(it, x => shares(x).bia), outros: sum(it, x => shares(x).outros), novas: sum(it.filter(isNova), x => shares(x).minha) };
       R.cards[c] = C; R.fatMinha += C.minha; R.bia += C.bia;
-      R.elder += sum(it.filter(x => x.quem === 'ELDER'), x => x.valor);
-      R.helys += sum(it.filter(x => x.quem === 'HELYS'), x => x.valor);
+      R.dev.BIA[c] = C.bia; R.dev.ELDER[c] = sum(it.filter(x => x.quem === 'ELDER'), x => x.valor); R.dev.HELYS[c] = sum(it.filter(x => x.quem === 'HELYS'), x => x.valor);
+      R.elder += R.dev.ELDER[c]; R.helys += R.dev.HELYS[c];
     }
     const t = d.tetos || {};
     R.debUsado = sum(d.debito, x => x.valor);
@@ -153,6 +190,62 @@ function cellNum(key, obj, field) {
 function cellSel(key, obj, field, opts) {
   return h('select', { onchange: e => setField(key, obj, field, e.target.value) },
     h('option', { value: '' }, '—'), opts.map(o => h('option', { value: o, selected: obj[field] === o ? 'selected' : null }, o)));
+}
+function groupRows(gid) {
+  const out = [];
+  for (const k of keys()) for (const c of CARDS) { const arr = months[k].data.faturas[c] || []; for (const it of arr) if (it.grupo === gid) out.push({ k, c, it, arr }); }
+  return out;
+}
+const SYNC = ['data', 'descricao', 'valor', 'quem', 'tipo'];
+// Alterar data, descrição, valor, quem ou tipo de uma parcela altera a compra em todos os meses.
+function setItem(key, it, field, value) {
+  if (it.grupo && SYNC.includes(field)) for (const g of groupRows(it.grupo)) { g.it[field] = value; markDirty(g.k); }
+  else { it[field] = value; markDirty(key); }
+  render();
+}
+// Define em quantas vezes é a compra (n) e qual parcela cai neste mês (k); cria/ajusta/remove as parcelas nos outros meses.
+function setParcelas(key, card, it, n, k) {
+  const cur = parseParc(it.parcela);
+  if (!k) k = cur && cur.k <= n ? cur.k : 1;
+  k = Math.min(k, n);
+  const old = it.grupo ? groupRows(it.grupo) : [];
+  const drop = g => { g.arr.splice(g.arr.indexOf(g.it), 1); markDirty(g.k); };
+  if (n <= 1) {
+    old.filter(g => g.it !== it).forEach(drop);
+    it.parcela = ''; delete it.grupo; if (it.tipo === 'PARCELADO') it.tipo = 'À VISTA';
+    markDirty(key); return render();
+  }
+  const gid = it.grupo || 'g' + uid();
+  it.grupo = gid; it.parcela = `${k}/${n}`; if (it.tipo !== 'ASSINATURA') it.tipo = 'PARCELADO';
+  const first = addMonths(key, -(k - 1)), last = addMonths(first, n - 1);
+  old.filter(g => g.it !== it && (g.k < first || g.k > last || g.k === key || g.c !== card)).forEach(drop);
+  for (let i = 1; i <= n; i++) {
+    const mk = addMonths(first, i - 1);
+    if (mk === key || !months[mk]) continue;
+    const arr = months[mk].data.faturas[card] || (months[mk].data.faturas[card] = []);
+    let row = arr.find(x => x.grupo === gid);
+    if (!row) { row = { id: uid() }; arr.push(row); }
+    Object.assign(row, { data: it.data, descricao: it.descricao, valor: it.valor, quem: it.quem, tipo: it.tipo, grupo: gid, parcela: `${i}/${n}` });
+    markDirty(mk);
+  }
+  markDirty(key); render();
+}
+function cellParcela(key, card, it) {
+  const pp = parseParc(it.parcela), n = pp ? pp.n : 1, k = pp ? pp.k : 1;
+  const nums = m => Array.from({ length: m }, (_, i) => i + 1);
+  const selN = h('select', { 'aria-label': 'Em quantas vezes', title: 'Em quantas vezes', onchange: e => setParcelas(key, card, it, +e.target.value, null) },
+    nums(24).map(i => h('option', { value: i, selected: i === n ? 'selected' : null }, i === 1 ? 'À vista' : i + 'x')));
+  if (n <= 1) return selN;
+  const selK = h('select', { 'aria-label': 'Parcela deste mês', title: 'Parcela que cai neste mês', onchange: e => setParcelas(key, card, it, n, +e.target.value) },
+    nums(n).map(i => h('option', { value: i, selected: i === k ? 'selected' : null }, `${i}/${n}`)));
+  return h('div', { class: 'parc' }, selN, selK);
+}
+function delItemBtn(key, arr, it) {
+  return h('button', { class: 'x', type: 'button', title: it.grupo ? 'Apagar compra (todas as parcelas)' : 'Apagar linha', 'aria-label': 'Apagar', onclick: () => {
+    if (it.grupo) { const gs = groupRows(it.grupo); gs.forEach(g => { g.arr.splice(g.arr.indexOf(g.it), 1); markDirty(g.k); }); if (gs.length > 1) toast(`Compra apagada em ${gs.length} meses.`); }
+    else { arr.splice(arr.indexOf(it), 1); markDirty(key); }
+    render();
+  } }, '✕');
 }
 function delBtn(key, arr, it) {
   return h('button', { class: 'x', type: 'button', title: 'Apagar linha', 'aria-label': 'Apagar linha', onclick: () => { arr.splice(arr.indexOf(it), 1); markDirty(key); render(); } }, '✕');
@@ -212,9 +305,17 @@ function viewMes(key, Rall) {
     kv('Reserva · fim', R.resFim, true)));
 
   const pagos = d.acertos_pagos || (d.acertos_pagos = {});
-  const acerto = (nome, k, v) => [h('div', { class: 'k' }, h('label', {}, h('input', { type: 'checkbox', style: 'width:auto;margin-right:6px', checked: pagos[k], onchange: e => setField(key, pagos, k, e.target.checked) }), nome, pagos[k] ? ' · pago' : '')), h('div', { class: 'v' }, sg(v))];
+  const acerto = (nome, k, v) => [h('div', { class: 'k' }, h('label', {}, h('input', { type: 'checkbox', style: 'width:auto;margin-right:6px', checked: pagos[k], onchange: e => setField(key, pagos, k, e.target.checked) }), nome, pagos[k] ? ' · pago' : '')), h('div', { class: 'v' + (pagos[k] ? ' muted' : '') }, sg(v))];
+  const acRows = []; let acTotal = 0, acFalta = 0;
+  for (const [p, nome] of PESSOAS) for (const c of CARDS) {
+    const v = R.dev[p][c]; if (v < 0.005) continue;
+    const kk = `${p}|${c}`; acTotal += v; if (!pagos[kk]) acFalta += v;
+    acRows.push(...acerto(`${nome} · fatura ${CARD_NOME[c]}`, kk, v));
+  }
   const acertos = h('div', { class: 'card' }, h('h3', {}, 'Acertos · quanto me devem'), h('div', { class: 'kv' },
-    acerto('Bia', 'BIA', R.bia), acerto('Elder', 'ELDER', R.elder), acerto('Helys', 'HELYS', R.helys), kv('Total a receber', R.bia + R.elder + R.helys, true)));
+    acRows.length ? acRows : [h('div', { class: 'k' }, 'Ninguém deve nada neste mês.'), h('div', {})],
+    kv('Total do mês', acTotal), kv('Falta receber', acFalta, true)),
+    h('p', { class: 'muted', style: 'font-size:12px;margin:8px 0 0' }, 'Marque cada linha quando o valor daquela fatura for pago.'));
 
   d.tetos = d.tetos || {};
   const limRow = (label, f, lk) => { const [t, u] = R.lim[lk]; const s = status(t, u); return h('tr', {}, h('td', {}, label), h('td', { style: 'width:110px' }, inNum(d.tetos, f, 'sem limite')), h('td', { class: 'calc' }, fmt(u)), h('td', { class: 'calc' }, t == null ? '—' : sg(t - u)), h('td', {}, h('span', { class: 'status ' + s.c }, s.t))); };
@@ -272,12 +373,16 @@ function secCartao(key, d, card) {
         h('input', { placeholder: 'Buscar descrição', value: F.q, 'aria-label': 'Buscar descrição', onchange: e => { F.q = e.target.value; render(); } }),
         (F.quem || F.tipo || F.q) ? h('button', { type: 'button', class: 'link', onclick: () => { filters[fk] = { quem: '', tipo: '', q: '' }; render(); } }, 'Limpar filtros') : null)),
     h('div', { class: 'tw' }, h('table', {},
-      h('thead', {}, h('tr', {}, h('th', { style: 'width:140px' }, 'Data da compra'), h('th', {}, 'Descrição'), h('th', { style: 'width:80px' }, 'Parcela'), h('th', { class: 'r', style: 'width:120px' }, 'Valor'),
-        h('th', { style: 'width:120px' }, 'Quem'), h('th', { style: 'width:130px' }, 'Tipo'), h('th', { class: 'r' }, 'Minha'), h('th', { class: 'r' }, 'Bia'), h('th', { class: 'r' }, 'Elder/Helys'), h('th', { style: 'width:36px' }, ''))),
+      h('thead', {}, h('tr', {}, h('th', { style: 'width:110px' }, 'Data da compra'), h('th', {}, 'Descrição'), h('th', { style: 'width:170px' }, 'Parcelas'), h('th', { class: 'r', style: 'width:120px' }, 'Valor'),
+        h('th', { style: 'width:120px' }, 'Quem'), h('th', { style: 'width:150px' }, 'Tipo'), h('th', { class: 'r' }, 'Minha'), h('th', { class: 'r' }, 'Bia'), h('th', { class: 'r' }, 'Elder/Helys'), h('th', { style: 'width:36px' }, ''))),
       h('tbody', {}, vis.map(it => { const s = shares(it); return h('tr', {},
-          h('td', {}, cellText(key, it, 'data', { type: 'date' })), h('td', {}, cellText(key, it, 'descricao')), h('td', {}, cellText(key, it, 'parcela', { placeholder: 'ex. 2/6' })),
-          h('td', {}, cellNum(key, it, 'valor')), h('td', {}, cellSel(key, it, 'quem', QUEM)), h('td', {}, cellSel(key, it, 'tipo', TIPOS)),
-          h('td', { class: 'calc' }, fmt(s.minha)), h('td', { class: 'calc' }, fmt(s.bia)), h('td', { class: 'calc' }, fmt(s.outros)), h('td', {}, delBtn(key, arr, it))); }),
+          h('td', {}, cellDate(it.data, v => setItem(key, it, 'data', v))),
+          h('td', {}, h('input', { value: it.descricao ?? '', onchange: e => setItem(key, it, 'descricao', e.target.value.trim()) })),
+          h('td', {}, cellParcela(key, card, it)),
+          h('td', {}, h('input', { class: 'num', inputmode: 'decimal', value: numIn(it.valor), onchange: e => setItem(key, it, 'valor', parseNum(e.target.value)) })),
+          h('td', {}, h('select', { onchange: e => setItem(key, it, 'quem', e.target.value) }, h('option', { value: '' }, '—'), QUEM.map(o => h('option', { value: o, selected: it.quem === o ? 'selected' : null }, o)))),
+          h('td', {}, h('select', { onchange: e => setItem(key, it, 'tipo', e.target.value) }, h('option', { value: '' }, '—'), TIPOS.map(o => h('option', { value: o, selected: it.tipo === o ? 'selected' : null }, o)))),
+          h('td', { class: 'calc' }, fmt(s.minha)), h('td', { class: 'calc' }, fmt(s.bia)), h('td', { class: 'calc' }, fmt(s.outros)), h('td', {}, delItemBtn(key, arr, it))); }),
         totRow('Total da fatura', arr), (F.quem || F.tipo || F.q) ? totRow('Total filtrado', vis) : null))),
     addBtn(key, arr, { data: '', descricao: '', parcela: '', valor: null, quem: 'RAFAEL', tipo: 'À VISTA' }));
 }
@@ -285,8 +390,8 @@ function secDebito(key, d) {
   const t = d.debito.reduce((s, x) => s + (x.valor || 0), 0), teto = (d.tetos || {}).debito;
   return h('section', { class: 'sec' }, h('div', { class: 'sechead' }, h('h2', {}, 'Débito pessoal'), h('span', { class: 'muted' }, teto != null ? `Gasto ${fmt(t)} de ${fmt(teto)} · resta ${sg(teto - t)}` : '')),
     h('div', { class: 'tw' }, h('table', {},
-      h('thead', {}, h('tr', {}, h('th', { style: 'width:160px' }, 'Data'), h('th', {}, 'Descrição'), h('th', { class: 'r', style: 'width:140px' }, 'Valor'), h('th', { style: 'width:36px' }, ''))),
-      h('tbody', {}, d.debito.map(it => h('tr', {}, h('td', {}, cellText(key, it, 'data', { type: 'date' })), h('td', {}, cellText(key, it, 'descricao')), h('td', {}, cellNum(key, it, 'valor')), h('td', {}, delBtn(key, d.debito, it)))),
+      h('thead', {}, h('tr', {}, h('th', { style: 'width:110px' }, 'Data'), h('th', {}, 'Descrição'), h('th', { class: 'r', style: 'width:140px' }, 'Valor'), h('th', { style: 'width:36px' }, ''))),
+      h('tbody', {}, d.debito.map(it => h('tr', {}, h('td', {}, cellDate(it.data, v => setField(key, it, 'data', v))), h('td', {}, cellText(key, it, 'descricao')), h('td', {}, cellNum(key, it, 'valor')), h('td', {}, delBtn(key, d.debito, it)))),
         h('tr', { class: 'tot' }, h('td', { colspan: 2, class: 'lbl' }, 'Total'), h('td', { class: 'r' }, fmt(t)), h('td', {}))))),
     addBtn(key, d.debito, { data: new Date().toISOString().slice(0, 10), descricao: '', valor: null }));
 }
@@ -319,7 +424,7 @@ function criarProximoMes() {
   if (anyDirty()) return toast('Salve as alterações antes de criar um mês novo.', true);
   const last = keys().slice(-1)[0], nk = nextKey(last), d = months[last].data;
   const [y, m] = nk.split('-').map(Number);
-  const n = { mes: nk, titulo: `${MESES[m - 1]} ${y}`, saldo_inicial: null, reserva_inicial: null, guardar: d.guardar || 0, tetos: { ...(d.tetos || {}) }, entradas: [], contas: [], faturas: {}, debito: [], acertos_pagos: { BIA: false, ELDER: false, HELYS: false } };
+  const n = { mes: nk, titulo: `${MESES[m - 1]} ${y}`, saldo_inicial: null, reserva_inicial: null, guardar: d.guardar || 0, tetos: { ...(d.tetos || {}) }, entradas: [], contas: [], faturas: {}, debito: [], acertos_pagos: {} };
   n.entradas = d.entradas.filter(e => /SAL[ÁA]RIO/i.test(e.descricao) && !/13/.test(e.descricao)).map(e => ({ ...e, id: uid() }));
   for (const c of d.contas) { const b = bumpParcela(c.descricao); if (b.ok) n.contas.push({ ...c, id: uid(), descricao: b.s, pago: false }); }
   for (const card of CARDS) {
@@ -329,7 +434,7 @@ function criarProximoMes() {
       else if (it.tipo === 'PARCELADO') { const b = bumpParcela(it.parcela); if (b.ok && it.parcela) n.faturas[card].push({ ...it, id: uid(), parcela: b.s }); }
     }
   }
-  months[nk] = { data: n, sha: null, dirty: true }; view = nk; updateSavebar(); render();
+  months[nk] = { data: n, sha: null, dirty: true }; normalize(); view = nk; updateSavebar(); render();
   toast(`${n.titulo} criado com salário, contas, assinaturas e próximas parcelas. Confira e salve.`);
 }
 
