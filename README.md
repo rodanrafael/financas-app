@@ -36,11 +36,12 @@ Não há etapa de build: é HTML, CSS e JavaScript puros. A única biblioteca ex
 - **Saldo final** = saldo inicial + sobra. O saldo inicial de cada mês é o final do anterior, a não ser que esteja preenchido.
 - **Reserva** = reserva do mês anterior + guardar.
 
-## Parcelas
+## Tipo e parcelas
 
-Na coluna **Parcelas** escolha em quantas vezes foi a compra (À vista, 2x … 24x) e, ao lado, qual parcela cai naquele mês.
+Na coluna **Tipo** diga se é Compra ou Assinatura. Na coluna **Parcelas** escolha em quantas vezes foi a compra (À vista, 2x … 24x) e, ao lado, qual parcela cai naquele mês.
 O site cria, ajusta ou apaga as outras parcelas nos meses seguintes que já existem. Mudar data, descrição, valor, quem ou tipo
 de uma parcela muda a compra inteira, e o ✕ apaga a compra em todos os meses.
+Abreviações conhecidas viram o nome completo ao salvar (ex.: AT PRES → ATACADO DOS PRESENTES).
 
 ## Acertos
 

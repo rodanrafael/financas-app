@@ -4,7 +4,11 @@
 
 const CARDS = ['NUBANK PF', 'NUBANK PJ', 'BRADESCO'];
 const QUEM = ['RAFAEL', 'BIA', 'DIVIDIDO', 'ELDER', 'HELYS'];
-const TIPOS = ['ASSINATURA', 'PARCELADO', 'À VISTA'];
+const TIPOS = ['COMPRA', 'ASSINATURA'];
+const TIPO_NOME = { COMPRA: 'Compra', ASSINATURA: 'Assinatura' };
+// Nomes abreviados que viram o nome completo ao salvar.
+const APELIDOS = [[/^AT(ACADO)?\.?\s*(D[OE]S?\s+)?PRES(ENTES?)?\.?$/i, 'ATACADO DOS PRESENTES']];
+const nomeCompleto = s => { const t = (s || '').trim(); for (const [re, nome] of APELIDOS) if (re.test(t)) return nome; return t; };
 const CONTAS = ['PF', 'PJ'];
 const DATA_RESET = '2026-12-01'; // compras a partir desta data contam nos limites
 const MESES = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
@@ -113,6 +117,8 @@ function normalize() {
     d.acertos_pagos = nap;
     for (const c of CARDS) for (const it of d.faturas[c] || []) {
       const pp = parseParc(it.parcela);
+      if (it.tipo !== 'ASSINATURA') it.tipo = 'COMPRA';
+      it.descricao = nomeCompleto(it.descricao);
       if (pp && !it.grupo) it.grupo = ['g', c, addMonths(k, -(pp.k - 1)), normDesc(it.descricao), it.valor, it.quem, pp.n].join('|');
     }
   }
@@ -199,6 +205,7 @@ function groupRows(gid) {
 const SYNC = ['data', 'descricao', 'valor', 'quem', 'tipo'];
 // Alterar data, descrição, valor, quem ou tipo de uma parcela altera a compra em todos os meses.
 function setItem(key, it, field, value) {
+  if (field === 'descricao') value = nomeCompleto(value);
   if (it.grupo && SYNC.includes(field)) for (const g of groupRows(it.grupo)) { g.it[field] = value; markDirty(g.k); }
   else { it[field] = value; markDirty(key); }
   render();
@@ -212,11 +219,11 @@ function setParcelas(key, card, it, n, k) {
   const drop = g => { g.arr.splice(g.arr.indexOf(g.it), 1); markDirty(g.k); };
   if (n <= 1) {
     old.filter(g => g.it !== it).forEach(drop);
-    it.parcela = ''; delete it.grupo; if (it.tipo === 'PARCELADO') it.tipo = 'À VISTA';
+    it.parcela = ''; delete it.grupo;
     markDirty(key); return render();
   }
   const gid = it.grupo || 'g' + uid();
-  it.grupo = gid; it.parcela = `${k}/${n}`; if (it.tipo !== 'ASSINATURA') it.tipo = 'PARCELADO';
+  it.grupo = gid; it.parcela = `${k}/${n}`;
   const first = addMonths(key, -(k - 1)), last = addMonths(first, n - 1);
   old.filter(g => g.it !== it && (g.k < first || g.k > last || g.k === key || g.c !== card)).forEach(drop);
   for (let i = 1; i <= n; i++) {
@@ -234,7 +241,7 @@ function cellParcela(key, card, it) {
   const pp = parseParc(it.parcela), n = pp ? pp.n : 1, k = pp ? pp.k : 1;
   const nums = m => Array.from({ length: m }, (_, i) => i + 1);
   const selN = h('select', { 'aria-label': 'Em quantas vezes', title: 'Em quantas vezes', onchange: e => setParcelas(key, card, it, +e.target.value, null) },
-    nums(24).map(i => h('option', { value: i, selected: i === n ? 'selected' : null }, i === 1 ? 'À vista' : i + 'x')));
+    nums(24).map(i => h('option', { value: i, selected: i === n ? 'selected' : null }, i === 1 ? (it.tipo === 'ASSINATURA' ? 'Mensal' : 'À vista') : i + 'x')));
   if (n <= 1) return selN;
   const selK = h('select', { 'aria-label': 'Parcela deste mês', title: 'Parcela que cai neste mês', onchange: e => setParcelas(key, card, it, n, +e.target.value) },
     nums(n).map(i => h('option', { value: i, selected: i === k ? 'selected' : null }, `${i}/${n}`)));
@@ -364,27 +371,27 @@ function secCartao(key, d, card) {
   const visible = it => (!F.quem || it.quem === F.quem) && (!F.tipo || it.tipo === F.tipo) && (!F.q || (it.descricao || '').toLowerCase().includes(F.q.toLowerCase()));
   const sumBy = (list, f) => list.reduce((s, x) => s + f(x), 0);
   const vis = arr.filter(visible);
-  const totRow = (label, list) => h('tr', { class: 'tot' }, h('td', { colspan: 3, class: 'lbl' }, label), h('td', { class: 'r' }, fmt(sumBy(list, x => x.valor || 0))), h('td', { colspan: 2 }),
+  const totRow = (label, list) => h('tr', { class: 'tot' }, h('td', { colspan: 4, class: 'lbl' }, label), h('td', { class: 'r' }, fmt(sumBy(list, x => x.valor || 0))), h('td', {}),
     h('td', { class: 'r' }, fmt(sumBy(list, x => shares(x).minha))), h('td', { class: 'r' }, fmt(sumBy(list, x => shares(x).bia))), h('td', { class: 'r' }, fmt(sumBy(list, x => shares(x).outros))), h('td', {}));
-  const fsel = (f, opts, label) => h('select', { 'aria-label': label, onchange: e => { F[f] = e.target.value; render(); } }, h('option', { value: '' }, label + ': todos'), opts.map(o => h('option', { value: o, selected: F[f] === o ? 'selected' : null }, o)));
+  const fsel = (f, opts, label, nomes = {}) => h('select', { 'aria-label': label, onchange: e => { F[f] = e.target.value; render(); } }, h('option', { value: '' }, label + ': todos'), opts.map(o => h('option', { value: o, selected: F[f] === o ? 'selected' : null }, nomes[o] || o)));
   return h('section', { class: 'sec' },
     h('div', { class: 'sechead' }, h('h2', {}, 'Fatura ' + card),
-      h('div', { class: 'filters' }, fsel('quem', QUEM, 'Quem'), fsel('tipo', TIPOS, 'Tipo'),
+      h('div', { class: 'filters' }, fsel('quem', QUEM, 'Quem'), fsel('tipo', TIPOS, 'Tipo', TIPO_NOME),
         h('input', { placeholder: 'Buscar descrição', value: F.q, 'aria-label': 'Buscar descrição', onchange: e => { F.q = e.target.value; render(); } }),
         (F.quem || F.tipo || F.q) ? h('button', { type: 'button', class: 'link', onclick: () => { filters[fk] = { quem: '', tipo: '', q: '' }; render(); } }, 'Limpar filtros') : null)),
     h('div', { class: 'tw' }, h('table', {},
-      h('thead', {}, h('tr', {}, h('th', { style: 'width:110px' }, 'Data da compra'), h('th', {}, 'Descrição'), h('th', { style: 'width:170px' }, 'Parcelas'), h('th', { class: 'r', style: 'width:120px' }, 'Valor'),
-        h('th', { style: 'width:120px' }, 'Quem'), h('th', { style: 'width:150px' }, 'Tipo'), h('th', { class: 'r' }, 'Minha'), h('th', { class: 'r' }, 'Bia'), h('th', { class: 'r' }, 'Elder/Helys'), h('th', { style: 'width:36px' }, ''))),
+      h('thead', {}, h('tr', {}, h('th', { style: 'width:110px' }, 'Data da compra'), h('th', {}, 'Descrição'), h('th', { style: 'width:130px' }, 'Tipo'), h('th', { style: 'width:170px' }, 'Parcelas'), h('th', { class: 'r', style: 'width:120px' }, 'Valor'),
+        h('th', { style: 'width:120px' }, 'Quem'), h('th', { class: 'r' }, 'Minha'), h('th', { class: 'r' }, 'Bia'), h('th', { class: 'r' }, 'Elder/Helys'), h('th', { style: 'width:36px' }, ''))),
       h('tbody', {}, vis.map(it => { const s = shares(it); return h('tr', {},
           h('td', {}, cellDate(it.data, v => setItem(key, it, 'data', v))),
           h('td', {}, h('input', { value: it.descricao ?? '', onchange: e => setItem(key, it, 'descricao', e.target.value.trim()) })),
+          h('td', {}, h('select', { onchange: e => setItem(key, it, 'tipo', e.target.value) }, TIPOS.map(o => h('option', { value: o, selected: it.tipo === o ? 'selected' : null }, TIPO_NOME[o])))),
           h('td', {}, cellParcela(key, card, it)),
           h('td', {}, h('input', { class: 'num', inputmode: 'decimal', value: numIn(it.valor), onchange: e => setItem(key, it, 'valor', parseNum(e.target.value)) })),
           h('td', {}, h('select', { onchange: e => setItem(key, it, 'quem', e.target.value) }, h('option', { value: '' }, '—'), QUEM.map(o => h('option', { value: o, selected: it.quem === o ? 'selected' : null }, o)))),
-          h('td', {}, h('select', { onchange: e => setItem(key, it, 'tipo', e.target.value) }, h('option', { value: '' }, '—'), TIPOS.map(o => h('option', { value: o, selected: it.tipo === o ? 'selected' : null }, o)))),
           h('td', { class: 'calc' }, fmt(s.minha)), h('td', { class: 'calc' }, fmt(s.bia)), h('td', { class: 'calc' }, fmt(s.outros)), h('td', {}, delItemBtn(key, arr, it))); }),
         totRow('Total da fatura', arr), (F.quem || F.tipo || F.q) ? totRow('Total filtrado', vis) : null))),
-    addBtn(key, arr, { data: '', descricao: '', parcela: '', valor: null, quem: 'RAFAEL', tipo: 'À VISTA' }));
+    addBtn(key, arr, { data: '', descricao: '', parcela: '', valor: null, quem: 'RAFAEL', tipo: 'COMPRA' }));
 }
 function secDebito(key, d) {
   const t = d.debito.reduce((s, x) => s + (x.valor || 0), 0), teto = (d.tetos || {}).debito;
@@ -430,8 +437,8 @@ function criarProximoMes() {
   for (const card of CARDS) {
     n.faturas[card] = [];
     for (const it of d.faturas[card] || []) {
-      if (it.tipo === 'ASSINATURA') n.faturas[card].push({ ...it, id: uid(), data: '' });
-      else if (it.tipo === 'PARCELADO') { const b = bumpParcela(it.parcela); if (b.ok && it.parcela) n.faturas[card].push({ ...it, id: uid(), parcela: b.s }); }
+      if (it.parcela) { const b = bumpParcela(it.parcela); if (b.ok) n.faturas[card].push({ ...it, id: uid(), parcela: b.s }); }
+      else if (it.tipo === 'ASSINATURA') n.faturas[card].push({ ...it, id: uid(), data: '' });
     }
   }
   months[nk] = { data: n, sha: null, dirty: true }; normalize(); view = nk; updateSavebar(); render();
