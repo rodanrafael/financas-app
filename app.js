@@ -18,6 +18,14 @@ let cfg = loadCfg();
 let months = {};          // key -> {data, sha, dirty}
 let view = 'painel';
 const filters = {};       // `${key}|${card}` -> {quem, tipo, q}
+const LS_ORDEM = 'financas.ordem';
+let ordem = (() => { try { return JSON.parse(localStorage.getItem(LS_ORDEM)) || {}; } catch (e) { return {}; } })(); // card -> {col, dir}
+function setOrdem(card, col) {
+  const o = ordem[card];
+  ordem[card] = !o || o.col !== col ? { col, dir: 1 } : o.dir === 1 ? { col, dir: -1 } : null;
+  try { localStorage.setItem(LS_ORDEM, JSON.stringify(ordem)); } catch (e) {}
+  render();
+}
 
 // ---------- utilidades ----------
 function loadCfg() { try { return JSON.parse(localStorage.getItem(LS)) || {}; } catch (e) { return {}; } }
@@ -370,7 +378,32 @@ function secCartao(key, d, card) {
   const fk = `${key}|${card}`, F = filters[fk] || (filters[fk] = { quem: '', tipo: '', q: '' });
   const visible = it => (!F.quem || it.quem === F.quem) && (!F.tipo || it.tipo === F.tipo) && (!F.q || (it.descricao || '').toLowerCase().includes(F.q.toLowerCase()));
   const sumBy = (list, f) => list.reduce((s, x) => s + f(x), 0);
-  const vis = arr.filter(visible);
+  const COLS = [
+    { id: 'data', t: 'Data da compra', w: 110, v: it => it.data || null, dicas: ['mais antigo primeiro', 'mais recente primeiro'] },
+    { id: 'descricao', t: 'Descrição', v: it => (it.descricao || '').trim() || null },
+    { id: 'tipo', t: 'Tipo', w: 130, v: it => TIPO_NOME[it.tipo] || null },
+    { id: 'parcelas', t: 'Parcelas', w: 170, v: it => { const p = parseParc(it.parcela); return p ? p.n * 100 + p.k : 1; } },
+    { id: 'valor', t: 'Valor', w: 120, r: true, v: it => it.valor },
+    { id: 'quem', t: 'Quem', w: 120, v: it => it.quem || null },
+    { id: 'minha', t: 'Minha', r: true, v: it => shares(it).minha },
+    { id: 'bia', t: 'Bia', r: true, v: it => shares(it).bia },
+    { id: 'outros', t: 'Elder/Helys', r: true, v: it => shares(it).outros }];
+  const O = ordem[card], OC = O && COLS.find(c => c.id === O.col);
+  let vis = arr.filter(visible);
+  if (OC) {
+    const cmp = (a, b) => typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b), 'pt-BR', { sensitivity: 'base' });
+    vis = vis.map((it, i) => ({ it, i, v: OC.v(it) })).sort((a, b) => {
+      if (a.v == null || b.v == null) return a.v == null && b.v == null ? a.i - b.i : a.v == null ? 1 : -1; // vazios sempre no fim
+      return cmp(a.v, b.v) * O.dir || a.i - b.i;
+    }).map(x => x.it);
+  }
+  const th = c => {
+    const on = OC && OC.id === c.id, seta = on ? (O.dir === 1 ? ' ▲' : ' ▼') : '';
+    const prox = !on ? 1 : O.dir === 1 ? -1 : 0;
+    const dica = prox === 0 ? 'Clique para voltar à ordem original' : 'Clique para ordenar: ' + (c.dicas ? c.dicas[prox === 1 ? 0 : 1] : prox === 1 ? 'crescente' : 'decrescente');
+    return h('th', { class: (c.r ? 'r ' : '') + (on ? 'sorted' : ''), style: c.w ? `width:${c.w}px` : null, 'aria-sort': on ? (O.dir === 1 ? 'ascending' : 'descending') : 'none' },
+      h('button', { type: 'button', class: 'sort', title: dica, onclick: () => setOrdem(card, c.id) }, c.t + seta));
+  };
   const totRow = (label, list) => h('tr', { class: 'tot' }, h('td', { colspan: 4, class: 'lbl' }, label), h('td', { class: 'r' }, fmt(sumBy(list, x => x.valor || 0))), h('td', {}),
     h('td', { class: 'r' }, fmt(sumBy(list, x => shares(x).minha))), h('td', { class: 'r' }, fmt(sumBy(list, x => shares(x).bia))), h('td', { class: 'r' }, fmt(sumBy(list, x => shares(x).outros))), h('td', {}));
   const fsel = (f, opts, label, nomes = {}) => h('select', { 'aria-label': label, onchange: e => { F[f] = e.target.value; render(); } }, h('option', { value: '' }, label + ': todos'), opts.map(o => h('option', { value: o, selected: F[f] === o ? 'selected' : null }, nomes[o] || o)));
@@ -380,8 +413,7 @@ function secCartao(key, d, card) {
         h('input', { placeholder: 'Buscar descrição', value: F.q, 'aria-label': 'Buscar descrição', onchange: e => { F.q = e.target.value; render(); } }),
         (F.quem || F.tipo || F.q) ? h('button', { type: 'button', class: 'link', onclick: () => { filters[fk] = { quem: '', tipo: '', q: '' }; render(); } }, 'Limpar filtros') : null)),
     h('div', { class: 'tw' }, h('table', {},
-      h('thead', {}, h('tr', {}, h('th', { style: 'width:110px' }, 'Data da compra'), h('th', {}, 'Descrição'), h('th', { style: 'width:130px' }, 'Tipo'), h('th', { style: 'width:170px' }, 'Parcelas'), h('th', { class: 'r', style: 'width:120px' }, 'Valor'),
-        h('th', { style: 'width:120px' }, 'Quem'), h('th', { class: 'r' }, 'Minha'), h('th', { class: 'r' }, 'Bia'), h('th', { class: 'r' }, 'Elder/Helys'), h('th', { style: 'width:36px' }, ''))),
+      h('thead', {}, h('tr', {}, COLS.map(th), h('th', { style: 'width:36px' }, ''))),
       h('tbody', {}, vis.map(it => { const s = shares(it); return h('tr', {},
           h('td', {}, cellDate(it.data, v => setItem(key, it, 'data', v))),
           h('td', {}, h('input', { value: it.descricao ?? '', onchange: e => setItem(key, it, 'descricao', e.target.value.trim()) })),

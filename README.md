@@ -43,6 +43,10 @@ O site cria, ajusta ou apaga as outras parcelas nos meses seguintes que já exis
 de uma parcela muda a compra inteira, e o ✕ apaga a compra em todos os meses.
 Abreviações conhecidas viram o nome completo ao salvar (ex.: AT PRES → ATACADO DOS PRESENTES).
 
+## Ordenar as faturas
+
+Clique no título de uma coluna da fatura para ordenar por ela: 1º clique crescente (na data, mais antigo primeiro), 2º clique decrescente (mais recente primeiro), 3º clique volta à ordem original. A ordem escolhida vale para todos os meses daquele cartão e fica lembrada neste navegador. Linhas sem data ficam sempre no fim.
+
 ## Acertos
 
 O quadro **Acertos** separa quanto cada pessoa deve por fatura (Nubank PF, Nubank PJ, Bradesco), com uma marcação de pago para cada uma.
