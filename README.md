@@ -52,6 +52,13 @@ Clique no título de uma coluna da fatura para ordenar por ela: 1º clique cresc
 O quadro **Acertos** separa quanto cada pessoa deve por fatura (Nubank PF, Nubank PJ, Bradesco) e mostra também as linhas de
 **A receber**, cada uma com sua marcação de pago.
 
+## Contas do mês
+
+Além das contas lançadas, a tabela mostra automaticamente uma linha por cartão com a **sua parte** da fatura do mês
+(calculada a partir das faturas). Essas linhas não podem ser editadas nem apagadas: só o dia e a marcação de pago, que ficam
+salvos em `faturas_pagas`. No fim da tabela aparecem o total do mês (contas + suas faturas) e quanto ainda falta pagar.
+Essas linhas não são somadas de novo no cálculo: a sobra do mês já desconta as faturas uma única vez.
+
 ## A receber (fora das faturas)
 
 Seção de cada mês para valores que alguém te paga na conta e que não vêm de fatura, como a parte da Bia (40%) no empréstimo
