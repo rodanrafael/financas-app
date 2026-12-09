@@ -174,7 +174,10 @@ function computeAll() {
     const t = d.tetos || {};
     R.debUsado = sum(d.debito, x => x.valor);
     R.debCons = Math.max(t.debito || 0, R.debUsado);
-    R.espacoBrad = t.bradesco == null ? 0 : Math.max(0, t.bradesco - R.cards['BRADESCO'].novas);
+    // Limite único de compras novas para Nubank PF + Bradesco (tetos.cartoes). Sem ele, vale o limite antigo só do Bradesco.
+    R.novasCartoes = R.cards['NUBANK PF'].novas + R.cards['BRADESCO'].novas;
+    R.temCartoes = t.cartoes != null;
+    R.espacoBrad = R.temCartoes ? Math.max(0, t.cartoes - R.novasCartoes) : t.bradesco == null ? 0 : Math.max(0, t.bradesco - R.cards['BRADESCO'].novas);
     R.guardar = d.guardar || 0;
     R.sobra = R.entradas + R.receber - R.pj - R.pf - R.fatMinha - R.espacoBrad - R.debCons - R.guardar;
     R.saldoIni = d.saldo_inicial != null ? d.saldo_inicial : (prev ? prev.saldoFim : 0);
@@ -182,7 +185,7 @@ function computeAll() {
     R.resIni = d.reserva_inicial != null ? d.reserva_inicial : (prev ? prev.resFim : 0);
     R.resFim = R.resIni + R.guardar;
     R.lim = {
-      debito: [t.debito, R.debUsado], bradesco: [t.bradesco, R.cards['BRADESCO'].novas],
+      debito: [t.debito, R.debUsado], cartoes: [t.cartoes, R.novasCartoes], bradesco: [t.bradesco, R.cards['BRADESCO'].novas],
       pf: [t.pf, R.cards['NUBANK PF'].novas], pj: [t.pj, R.cards['NUBANK PJ'].novas]
     };
     res[k] = R; prev = R;
@@ -297,14 +300,15 @@ function viewPainel(R) {
       h('thead', {}, h('tr', {}, h('th', {}, ''), ks.map(k => h('th', {}, months[k].data.titulo)))),
       h('tbody', {},
         row('Saldo inicial', r => r.saldoIni), row('(+) Entradas', r => r.entradas), row('(+) A receber (empréstimo e outros)', r => r.receber), row('(−) Contas da PJ', r => r.pj), row('(−) Contas da PF', r => r.pf),
-        row('(−) Faturas · minha parte', r => r.fatMinha), row('(−) Espaço p/ compras novas Bradesco', r => r.espacoBrad), row('(−) Débito pessoal', r => r.debCons),
+        row('(−) Faturas · minha parte', r => r.fatMinha), row('(−) Espaço p/ compras novas (PF + Bradesco)', r => r.espacoBrad), row('(−) Débito pessoal', r => r.debCons),
         row('(−) Guardar na reserva', r => r.guardar), row('(=) Sobra do mês', r => r.sobra, 'strong'), row('(=) Saldo final (folga)', r => r.saldoFim, 'strong'), sep(),
         row('Reserva no fim do mês', r => r.resFim, 'strong'), sep(),
         CARDS.map(c => row(`Fatura ${c} · minha parte`, r => r.cards[c].minha)), sep(),
         row('Bia me deve (faturas + empréstimo)', r => r.bia), row('Elder me deve', r => r.elder), sep(),
         h('tr', {}, h('td', {}, 'Limite débito pessoal'), ks.map(k => h('td', {}, st('debito')(k)))),
-        h('tr', {}, h('td', {}, 'Limite Bradesco (compras novas)'), ks.map(k => h('td', {}, st('bradesco')(k)))),
-        h('tr', {}, h('td', {}, 'Limite Nubank PF (compras novas)'), ks.map(k => h('td', {}, st('pf')(k))))
+        h('tr', {}, h('td', {}, 'Compras novas PF + Bradesco · usado'), ks.map(k => h('td', {}, R[k].temCartoes ? fmt(R[k].novasCartoes) : '—'))),
+        h('tr', {}, h('td', {}, 'Compras novas PF + Bradesco · resta'), ks.map(k => { const [t, u] = R[k].lim.cartoes; return h('td', { class: t != null && t - u < 0 ? 'neg' : '' }, t == null ? '—' : sg(t - u)); })),
+        h('tr', {}, h('td', {}, 'Limite PF + Bradesco (compras novas)'), ks.map(k => h('td', {}, R[k].temCartoes ? st('cartoes')(k) : '—')))
       ))));
 }
 
@@ -316,7 +320,7 @@ function viewMes(key, Rall) {
   const resumo = h('div', { class: 'card' }, h('h3', {}, 'Resumo do mês'), h('div', { class: 'kv' },
     h('div', { class: 'k' }, 'Saldo inicial (PF + PJ, sem reserva)'), h('div', {}, d.saldo_inicial != null ? inNum(d, 'saldo_inicial') : h('span', { class: 'v' }, sg(R.saldoIni))),
     kv('(+) Entradas', R.entradas), kv('(+) A receber (empréstimo e outros)', R.receber), kv('(−) Contas da PJ', R.pj), kv('(−) Contas da PF', R.pf), kv('(−) Faturas · minha parte', R.fatMinha),
-    kv('(−) Espaço p/ compras novas Bradesco', R.espacoBrad), kv('(−) Débito pessoal (orçado ou gasto, o maior)', R.debCons),
+    kv('(−) Espaço p/ compras novas (PF + Bradesco)', R.espacoBrad), kv('(−) Débito pessoal (orçado ou gasto, o maior)', R.debCons),
     h('div', { class: 'k' }, '(−) Guardar na reserva'), h('div', {}, inNum(d, 'guardar')),
     kv('(=) Sobra do mês', R.sobra, true), kv('(=) Saldo final (folga)', R.saldoFim, true),
     h('div', { class: 'k' }, 'Reserva · início'), h('div', {}, d.reserva_inicial != null ? inNum(d, 'reserva_inicial') : h('span', { class: 'v' }, sg(R.resIni))),
@@ -346,7 +350,7 @@ function viewMes(key, Rall) {
   const limRow = (label, f, lk) => { const [t, u] = R.lim[lk]; const s = status(t, u); return h('tr', {}, h('td', {}, label), h('td', { style: 'width:110px' }, inNum(d.tetos, f, 'sem limite')), h('td', { class: 'calc' }, fmt(u)), h('td', { class: 'calc' }, t == null ? '—' : sg(t - u)), h('td', {}, h('span', { class: 'status ' + s.c }, s.t))); };
   const limites = h('div', { class: 'card' }, h('h3', {}, 'Limites'), h('table', { style: 'min-width:0' },
     h('thead', {}, h('tr', {}, ['', 'Teto', 'Usado', 'Resta', ''].map(x => h('th', {}, x)))),
-    h('tbody', {}, limRow('Débito pessoal', 'debito', 'debito'), limRow('Bradesco · compras novas', 'bradesco', 'bradesco'), limRow('Nubank PF · compras novas', 'pf', 'pf'), limRow('Nubank PJ · compras novas', 'pj', 'pj'))),
+    h('tbody', {}, limRow('Débito pessoal', 'debito', 'debito'), R.temCartoes ? limRow('Nubank PF + Bradesco · compras novas', 'cartoes', 'cartoes') : [limRow('Bradesco · compras novas', 'bradesco', 'bradesco'), limRow('Nubank PF · compras novas', 'pf', 'pf')], limRow('Nubank PJ · compras novas', 'pj', 'pj'))),
     h('p', { class: 'muted', style: 'font-size:12px;margin:8px 0 0' }, `Compras novas = sua parte em compras com data a partir de ${DATA_RESET.split('-').reverse().join('/')}, sem assinaturas. Teto vazio = sem limite.`));
 
   const porCartao = h('div', { class: 'card' }, h('h3', {}, 'Faturas por cartão'), h('table', { style: 'min-width:0' },
@@ -513,7 +517,7 @@ async function reload() { try { await loadAll(); updateSavebar(); render(); } ca
 function exportXlsx() {
   if (typeof XLSX === 'undefined') return toast('A biblioteca de Excel não carregou.', true);
   const wb = XLSX.utils.book_new(), R = computeAll(), ks = keys();
-  const met = [['Saldo inicial', 'saldoIni'], ['Entradas', 'entradas'], ['A receber', 'receber'], ['Contas PJ', 'pj'], ['Contas PF', 'pf'], ['Faturas (minha parte)', 'fatMinha'], ['Espaço compras Bradesco', 'espacoBrad'], ['Débito pessoal', 'debCons'], ['Guardar', 'guardar'], ['Sobra do mês', 'sobra'], ['Saldo final', 'saldoFim'], ['Reserva no fim', 'resFim'], ['Bia me deve', 'bia'], ['Elder me deve', 'elder']];
+  const met = [['Saldo inicial', 'saldoIni'], ['Entradas', 'entradas'], ['A receber', 'receber'], ['Contas PJ', 'pj'], ['Contas PF', 'pf'], ['Faturas (minha parte)', 'fatMinha'], ['Espaço compras novas (PF + Bradesco)', 'espacoBrad'], ['Compras novas PF + Bradesco', 'novasCartoes'], ['Débito pessoal', 'debCons'], ['Guardar', 'guardar'], ['Sobra do mês', 'sobra'], ['Saldo final', 'saldoFim'], ['Reserva no fim', 'resFim'], ['Bia me deve', 'bia'], ['Elder me deve', 'elder']];
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['', ...ks.map(k => months[k].data.titulo)], ...met.map(([l, f]) => [l, ...ks.map(k => r2(R[k][f]))])]), 'PAINEL');
   for (const k of ks) {
     const d = months[k].data, rows = [[d.titulo], [], ['ENTRADAS'], ['Dia', 'Descrição', 'Conta', 'Valor'], ...d.entradas.map(x => [x.dia, x.descricao, x.conta, x.valor]), [],

@@ -30,7 +30,7 @@ Não há etapa de build: é HTML, CSS e JavaScript puros. A única biblioteca ex
 - **Minha parte** de um item de fatura: `RAFAEL` = valor inteiro; `DIVIDIDO` = metade; `BIA`, `ELDER`, `HELYS` = 0.
 - **Bia me deve** = itens `BIA` + metade dos `DIVIDIDO` + o que ela tem a pagar em **A receber**. Elder/Helys = itens deles.
 - **Compras novas** (limites) = minha parte de itens com data da compra a partir de 01/12/2026, exceto `ASSINATURA`.
-- **Espaço p/ compras novas Bradesco** = teto do Bradesco − compras novas já lançadas (nunca negativo).
+- **Espaço p/ compras novas (PF + Bradesco)** = limite único do mês (`tetos.cartoes`, 500) − sua parte nas compras novas do Nubank PF e do Bradesco juntos (nunca negativo). Compras dentro do limite não mudam a sobra do mês: só ocupam o espaço já reservado.
 - **Débito pessoal** considerado = o maior entre o teto do mês e o gasto lançado.
 - **Sobra do mês** = entradas + a receber − contas PJ − contas PF − faturas (minha parte) − espaço Bradesco − débito − guardar.
 - **Saldo final** = saldo inicial + sobra. O saldo inicial de cada mês é o final do anterior, a não ser que esteja preenchido.
