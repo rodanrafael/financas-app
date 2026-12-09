@@ -123,6 +123,7 @@ function normalize() {
     const d = months[k].data, ap = d.acertos_pagos || {}, nap = {};
     for (const [p] of PESSOAS) for (const c of CARDS) { const kk = `${p}|${c}`; nap[kk] = kk in ap ? !!ap[kk] : !!ap[p]; }
     d.acertos_pagos = nap;
+    d.receber = d.receber || [];
     for (const c of CARDS) for (const it of d.faturas[c] || []) {
       const pp = parseParc(it.parcela);
       if (it.tipo !== 'ASSINATURA') it.tipo = 'COMPRA';
@@ -158,6 +159,7 @@ function computeAll() {
     const d = months[k].data, R = { cards: {} };
     const sum = (a, f) => a.reduce((s, x) => s + (f(x) || 0), 0);
     R.entradas = sum(d.entradas, x => x.valor);
+    R.receber = sum(d.receber || [], x => x.valor); // valores que alguém me paga fora das faturas (ex.: parte da Bia no empréstimo)
     R.pj = sum(d.contas.filter(x => x.conta === 'PJ'), x => x.valor);
     R.pf = sum(d.contas.filter(x => x.conta === 'PF'), x => x.valor);
     R.bia = 0; R.elder = 0; R.helys = 0; R.fatMinha = 0; R.dev = { BIA: {}, ELDER: {}, HELYS: {} };
@@ -168,12 +170,13 @@ function computeAll() {
       R.dev.BIA[c] = C.bia; R.dev.ELDER[c] = sum(it.filter(x => x.quem === 'ELDER'), x => x.valor); R.dev.HELYS[c] = sum(it.filter(x => x.quem === 'HELYS'), x => x.valor);
       R.elder += R.dev.ELDER[c]; R.helys += R.dev.HELYS[c];
     }
+    for (const x of d.receber || []) { if (x.pessoa === 'BIA') R.bia += x.valor || 0; else if (x.pessoa === 'ELDER') R.elder += x.valor || 0; else if (x.pessoa === 'HELYS') R.helys += x.valor || 0; }
     const t = d.tetos || {};
     R.debUsado = sum(d.debito, x => x.valor);
     R.debCons = Math.max(t.debito || 0, R.debUsado);
     R.espacoBrad = t.bradesco == null ? 0 : Math.max(0, t.bradesco - R.cards['BRADESCO'].novas);
     R.guardar = d.guardar || 0;
-    R.sobra = R.entradas - R.pj - R.pf - R.fatMinha - R.espacoBrad - R.debCons - R.guardar;
+    R.sobra = R.entradas + R.receber - R.pj - R.pf - R.fatMinha - R.espacoBrad - R.debCons - R.guardar;
     R.saldoIni = d.saldo_inicial != null ? d.saldo_inicial : (prev ? prev.saldoFim : 0);
     R.saldoFim = R.saldoIni + R.sobra;
     R.resIni = d.reserva_inicial != null ? d.reserva_inicial : (prev ? prev.resFim : 0);
@@ -293,12 +296,12 @@ function viewPainel(R) {
     h('div', { class: 'tw', style: 'margin-top:14px' }, h('table', { class: 'painel' },
       h('thead', {}, h('tr', {}, h('th', {}, ''), ks.map(k => h('th', {}, months[k].data.titulo)))),
       h('tbody', {},
-        row('Saldo inicial', r => r.saldoIni), row('(+) Entradas', r => r.entradas), row('(−) Contas da PJ', r => r.pj), row('(−) Contas da PF', r => r.pf),
+        row('Saldo inicial', r => r.saldoIni), row('(+) Entradas', r => r.entradas), row('(+) A receber (empréstimo e outros)', r => r.receber), row('(−) Contas da PJ', r => r.pj), row('(−) Contas da PF', r => r.pf),
         row('(−) Faturas · minha parte', r => r.fatMinha), row('(−) Espaço p/ compras novas Bradesco', r => r.espacoBrad), row('(−) Débito pessoal', r => r.debCons),
         row('(−) Guardar na reserva', r => r.guardar), row('(=) Sobra do mês', r => r.sobra, 'strong'), row('(=) Saldo final (folga)', r => r.saldoFim, 'strong'), sep(),
         row('Reserva no fim do mês', r => r.resFim, 'strong'), sep(),
         CARDS.map(c => row(`Fatura ${c} · minha parte`, r => r.cards[c].minha)), sep(),
-        row('Bia me deve', r => r.bia), row('Elder me deve', r => r.elder), sep(),
+        row('Bia me deve (faturas + empréstimo)', r => r.bia), row('Elder me deve', r => r.elder), sep(),
         h('tr', {}, h('td', {}, 'Limite débito pessoal'), ks.map(k => h('td', {}, st('debito')(k)))),
         h('tr', {}, h('td', {}, 'Limite Bradesco (compras novas)'), ks.map(k => h('td', {}, st('bradesco')(k)))),
         h('tr', {}, h('td', {}, 'Limite Nubank PF (compras novas)'), ks.map(k => h('td', {}, st('pf')(k))))
@@ -312,7 +315,7 @@ function viewMes(key, Rall) {
 
   const resumo = h('div', { class: 'card' }, h('h3', {}, 'Resumo do mês'), h('div', { class: 'kv' },
     h('div', { class: 'k' }, 'Saldo inicial (PF + PJ, sem reserva)'), h('div', {}, d.saldo_inicial != null ? inNum(d, 'saldo_inicial') : h('span', { class: 'v' }, sg(R.saldoIni))),
-    kv('(+) Entradas', R.entradas), kv('(−) Contas da PJ', R.pj), kv('(−) Contas da PF', R.pf), kv('(−) Faturas · minha parte', R.fatMinha),
+    kv('(+) Entradas', R.entradas), kv('(+) A receber (empréstimo e outros)', R.receber), kv('(−) Contas da PJ', R.pj), kv('(−) Contas da PF', R.pf), kv('(−) Faturas · minha parte', R.fatMinha),
     kv('(−) Espaço p/ compras novas Bradesco', R.espacoBrad), kv('(−) Débito pessoal (orçado ou gasto, o maior)', R.debCons),
     h('div', { class: 'k' }, '(−) Guardar na reserva'), h('div', {}, inNum(d, 'guardar')),
     kv('(=) Sobra do mês', R.sobra, true), kv('(=) Saldo final (folga)', R.saldoFim, true),
@@ -327,10 +330,17 @@ function viewMes(key, Rall) {
     const kk = `${p}|${c}`; acTotal += v; if (!pagos[kk]) acFalta += v;
     acRows.push(...acerto(`${nome} · fatura ${CARD_NOME[c]}`, kk, v));
   }
+  const PNOME = Object.fromEntries(PESSOAS);
+  for (const x of d.receber || []) {
+    const v = x.valor || 0; if (v < 0.005) continue;
+    acTotal += v; if (!x.recebido) acFalta += v;
+    acRows.push(h('div', { class: 'k' }, h('label', {}, h('input', { type: 'checkbox', style: 'width:auto;margin-right:6px', checked: x.recebido, onchange: e => setField(key, x, 'recebido', e.target.checked) }),
+      `${PNOME[x.pessoa] || x.pessoa} · ${(x.descricao || 'a receber').split(' · ')[0]} (conta ${x.conta || 'PF'})`, x.recebido ? ' · pago' : '')), h('div', { class: 'v' + (x.recebido ? ' muted' : '') }, sg(v)));
+  }
   const acertos = h('div', { class: 'card' }, h('h3', {}, 'Acertos · quanto me devem'), h('div', { class: 'kv' },
     acRows.length ? acRows : [h('div', { class: 'k' }, 'Ninguém deve nada neste mês.'), h('div', {})],
     kv('Total do mês', acTotal), kv('Falta receber', acFalta, true)),
-    h('p', { class: 'muted', style: 'font-size:12px;margin:8px 0 0' }, 'Marque cada linha quando o valor daquela fatura for pago.'));
+    h('p', { class: 'muted', style: 'font-size:12px;margin:8px 0 0' }, 'Marque cada linha quando receber o valor.'));
 
   d.tetos = d.tetos || {};
   const limRow = (label, f, lk) => { const [t, u] = R.lim[lk]; const s = status(t, u); return h('tr', {}, h('td', {}, label), h('td', { style: 'width:110px' }, inNum(d.tetos, f, 'sem limite')), h('td', { class: 'calc' }, fmt(u)), h('td', { class: 'calc' }, t == null ? '—' : sg(t - u)), h('td', {}, h('span', { class: 'status ' + s.c }, s.t))); };
@@ -347,7 +357,7 @@ function viewMes(key, Rall) {
   return h('div', {},
     h('div', { class: 'sechead' }, h('h1', {}, d.titulo), h('span', { class: 'muted' }, 'Faturas pagas e contas do mês · cartões fecham dia 7 · salário cai dia 7 na conta PJ')),
     h('div', { class: 'grid' }, resumo, acertos, limites, porCartao),
-    secEntradas(key, d), secContas(key, d), CARDS.map(c => secCartao(key, d, c)), secDebito(key, d));
+    secEntradas(key, d), secContas(key, d), secReceber(key, d), CARDS.map(c => secCartao(key, d, c)), secDebito(key, d));
 }
 
 function addBtn(key, arr, proto, label) {
@@ -372,6 +382,19 @@ function secContas(key, d) {
         h('td', {}, cellText(key, it, 'dia')), h('td', {}, cellText(key, it, 'descricao')), h('td', {}, cellSel(key, it, 'conta', CONTAS)), h('td', {}, cellNum(key, it, 'valor')), h('td', {}, delBtn(key, d.contas, it)))),
         h('tr', { class: 'tot' }, h('td', { colspan: 4, class: 'lbl' }, `Total · PF ${fmt(tot('PF'))} · PJ ${fmt(tot('PJ'))}`), h('td', { class: 'r' }, fmt(tot())), h('td', {}))))),
     addBtn(key, d.contas, { dia: '', descricao: '', conta: 'PF', valor: null, pago: false }));
+}
+function secReceber(key, d) {
+  const arr = d.receber || (d.receber = []), total = arr.reduce((s, x) => s + (x.valor || 0), 0);
+  return h('section', { class: 'sec' }, h('div', { class: 'sechead' }, h('h2', {}, 'A receber (fora das faturas)'),
+      h('span', { class: 'muted' }, 'O que alguém te paga na conta, como a parte da Bia no empréstimo. Entra no saldo do mês e no quadro de acertos.')),
+    h('div', { class: 'tw' }, h('table', {},
+      h('thead', {}, h('tr', {}, h('th', { style: 'width:80px' }, 'Recebido'), h('th', { style: 'width:120px' }, 'Quem paga'), h('th', {}, 'Descrição'), h('th', { style: 'width:90px' }, 'Conta'), h('th', { class: 'r', style: 'width:140px' }, 'Valor'), h('th', { style: 'width:36px' }, ''))),
+      h('tbody', {}, arr.map(it => h('tr', { class: it.recebido ? 'paid' : '' },
+        h('td', {}, h('input', { type: 'checkbox', style: 'width:auto', checked: it.recebido, onchange: e => setField(key, it, 'recebido', e.target.checked) })),
+        h('td', {}, h('select', { onchange: e => setField(key, it, 'pessoa', e.target.value) }, PESSOAS.map(([v, n]) => h('option', { value: v, selected: it.pessoa === v ? 'selected' : null }, n)))),
+        h('td', {}, cellText(key, it, 'descricao')), h('td', {}, cellSel(key, it, 'conta', CONTAS)), h('td', {}, cellNum(key, it, 'valor')), h('td', {}, delBtn(key, arr, it)))),
+        h('tr', { class: 'tot' }, h('td', { colspan: 4, class: 'lbl' }, 'Total'), h('td', { class: 'r' }, fmt(total)), h('td', {}))))),
+    addBtn(key, arr, { pessoa: 'BIA', descricao: '', conta: 'PF', valor: null, recebido: false }));
 }
 function secCartao(key, d, card) {
   const arr = d.faturas[card] || (d.faturas[card] = []);
@@ -463,9 +486,10 @@ function criarProximoMes() {
   if (anyDirty()) return toast('Salve as alterações antes de criar um mês novo.', true);
   const last = keys().slice(-1)[0], nk = nextKey(last), d = months[last].data;
   const [y, m] = nk.split('-').map(Number);
-  const n = { mes: nk, titulo: `${MESES[m - 1]} ${y}`, saldo_inicial: null, reserva_inicial: null, guardar: d.guardar || 0, tetos: { ...(d.tetos || {}) }, entradas: [], contas: [], faturas: {}, debito: [], acertos_pagos: {} };
+  const n = { mes: nk, titulo: `${MESES[m - 1]} ${y}`, saldo_inicial: null, reserva_inicial: null, guardar: d.guardar || 0, tetos: { ...(d.tetos || {}) }, entradas: [], contas: [], faturas: {}, debito: [], acertos_pagos: {}, receber: [] };
   n.entradas = d.entradas.filter(e => /SAL[ÁA]RIO/i.test(e.descricao) && !/13/.test(e.descricao)).map(e => ({ ...e, id: uid() }));
   for (const c of d.contas) { const b = bumpParcela(c.descricao); if (b.ok) n.contas.push({ ...c, id: uid(), descricao: b.s, pago: false }); }
+  for (const c of d.receber || []) { const b = bumpParcela(c.descricao); if (b.ok && parseParc(c.descricao)) n.receber.push({ ...c, id: uid(), descricao: b.s, recebido: false }); }
   for (const card of CARDS) {
     n.faturas[card] = [];
     for (const it of d.faturas[card] || []) {
@@ -489,13 +513,14 @@ async function reload() { try { await loadAll(); updateSavebar(); render(); } ca
 function exportXlsx() {
   if (typeof XLSX === 'undefined') return toast('A biblioteca de Excel não carregou.', true);
   const wb = XLSX.utils.book_new(), R = computeAll(), ks = keys();
-  const met = [['Saldo inicial', 'saldoIni'], ['Entradas', 'entradas'], ['Contas PJ', 'pj'], ['Contas PF', 'pf'], ['Faturas (minha parte)', 'fatMinha'], ['Espaço compras Bradesco', 'espacoBrad'], ['Débito pessoal', 'debCons'], ['Guardar', 'guardar'], ['Sobra do mês', 'sobra'], ['Saldo final', 'saldoFim'], ['Reserva no fim', 'resFim'], ['Bia me deve', 'bia'], ['Elder me deve', 'elder']];
+  const met = [['Saldo inicial', 'saldoIni'], ['Entradas', 'entradas'], ['A receber', 'receber'], ['Contas PJ', 'pj'], ['Contas PF', 'pf'], ['Faturas (minha parte)', 'fatMinha'], ['Espaço compras Bradesco', 'espacoBrad'], ['Débito pessoal', 'debCons'], ['Guardar', 'guardar'], ['Sobra do mês', 'sobra'], ['Saldo final', 'saldoFim'], ['Reserva no fim', 'resFim'], ['Bia me deve', 'bia'], ['Elder me deve', 'elder']];
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['', ...ks.map(k => months[k].data.titulo)], ...met.map(([l, f]) => [l, ...ks.map(k => r2(R[k][f]))])]), 'PAINEL');
   for (const k of ks) {
     const d = months[k].data, rows = [[d.titulo], [], ['ENTRADAS'], ['Dia', 'Descrição', 'Conta', 'Valor'], ...d.entradas.map(x => [x.dia, x.descricao, x.conta, x.valor]), [],
       ['CONTAS'], ['Pago', 'Dia', 'Descrição', 'Conta', 'Valor'], ...d.contas.map(x => [x.pago ? 'x' : '', x.dia, x.descricao, x.conta, x.valor])];
     for (const c of CARDS) { rows.push([], ['FATURA ' + c], ['Data', 'Descrição', 'Parcela', 'Valor', 'Quem', 'Tipo', 'Minha', 'Bia', 'Elder/Helys']);
       for (const x of d.faturas[c] || []) { const s = shares(x); rows.push([x.data, x.descricao, x.parcela, x.valor, x.quem, x.tipo, r2(s.minha), r2(s.bia), r2(s.outros)]); } }
+    rows.push([], ['A RECEBER (FORA DAS FATURAS)'], ['Recebido', 'Quem', 'Descrição', 'Conta', 'Valor'], ...(d.receber || []).map(x => [x.recebido ? 'x' : '', x.pessoa, x.descricao, x.conta, x.valor]));
     rows.push([], ['DÉBITO PESSOAL'], ['Data', 'Descrição', 'Valor'], ...d.debito.map(x => [x.data, x.descricao, x.valor]));
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), k);
   }

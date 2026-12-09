@@ -28,11 +28,11 @@ Não há etapa de build: é HTML, CSS e JavaScript puros. A única biblioteca ex
 ## Regras de cálculo (iguais às da planilha)
 
 - **Minha parte** de um item de fatura: `RAFAEL` = valor inteiro; `DIVIDIDO` = metade; `BIA`, `ELDER`, `HELYS` = 0.
-- **Bia me deve** = itens `BIA` + metade dos `DIVIDIDO`. Elder/Helys = itens deles.
+- **Bia me deve** = itens `BIA` + metade dos `DIVIDIDO` + o que ela tem a pagar em **A receber**. Elder/Helys = itens deles.
 - **Compras novas** (limites) = minha parte de itens com data da compra a partir de 01/12/2026, exceto `ASSINATURA`.
 - **Espaço p/ compras novas Bradesco** = teto do Bradesco − compras novas já lançadas (nunca negativo).
 - **Débito pessoal** considerado = o maior entre o teto do mês e o gasto lançado.
-- **Sobra do mês** = entradas − contas PJ − contas PF − faturas (minha parte) − espaço Bradesco − débito − guardar.
+- **Sobra do mês** = entradas + a receber − contas PJ − contas PF − faturas (minha parte) − espaço Bradesco − débito − guardar.
 - **Saldo final** = saldo inicial + sobra. O saldo inicial de cada mês é o final do anterior, a não ser que esteja preenchido.
 - **Reserva** = reserva do mês anterior + guardar.
 
@@ -49,7 +49,21 @@ Clique no título de uma coluna da fatura para ordenar por ela: 1º clique cresc
 
 ## Acertos
 
-O quadro **Acertos** separa quanto cada pessoa deve por fatura (Nubank PF, Nubank PJ, Bradesco), com uma marcação de pago para cada uma.
+O quadro **Acertos** separa quanto cada pessoa deve por fatura (Nubank PF, Nubank PJ, Bradesco) e mostra também as linhas de
+**A receber**, cada uma com sua marcação de pago.
+
+## A receber (fora das faturas)
+
+Seção de cada mês para valores que alguém te paga na conta e que não vêm de fatura, como a parte da Bia (40%) no empréstimo
+Nubank. Entram no saldo do mês e no quadro de acertos. Ao criar o próximo mês, linhas com parcela (ex.: 3/10) seguem para o
+mês seguinte com a parcela avançada.
+
+## Empréstimo Nubank
+
+10.000 em 10 × 1.220,07 (dia 11). Rafael 60% (732,03), Bia 40% (488,03). A parcela inteira sai da conta PF e a Bia repassa
+a parte dela na conta PF (linha em **A receber**). Em dez/2026 o Rafael antecipou sozinho as parcelas 8, 9 e 10; a última
+parcela a pagar passa a ser a 7/10 (jun/2027) e a Bia continua pagando a parte dela dessas três parcelas para o Rafael
+em jul, ago e set/2027.
 
 ## Criar o próximo mês
 
