@@ -125,12 +125,14 @@ function normalize() {
     d.acertos_pagos = nap;
     d.receber = d.receber || [];
     d.faturas_pagas = d.faturas_pagas || {};
-    for (const c of CARDS) for (const it of d.faturas[c] || []) {
+    for (const c of CARDS) { const seen = {}; for (const it of d.faturas[c] || []) {
       const pp = parseParc(it.parcela);
       if (it.tipo !== 'ASSINATURA') it.tipo = 'COMPRA';
       it.descricao = nomeCompleto(it.descricao);
       if (pp && !it.grupo) it.grupo = ['g', c, addMonths(k, -(pp.k - 1)), normDesc(it.descricao), it.valor, it.quem, pp.n].join('|');
-    }
+      // Assinaturas antigas sem grupo: liga a mesma assinatura (cartão + descrição + quem) entre os meses.
+      if (!pp && it.tipo === 'ASSINATURA' && !it.grupo) { const b = ['a', c, normDesc(it.descricao), it.quem].join('|'); seen[b] = (seen[b] || 0) + 1; it.grupo = b + '|' + seen[b]; }
+    } }
   }
 }
 async function saveMonth(key) {
@@ -218,15 +220,44 @@ function groupRows(gid) {
   return out;
 }
 const SYNC = ['data', 'descricao', 'valor', 'quem', 'tipo'];
-// Alterar data, descrição, valor, quem ou tipo de uma parcela altera a compra em todos os meses.
+const isAssG = g => typeof g === 'string' && g.startsWith('a');
+function cardOf(key, it) { return CARDS.find(c => (months[key].data.faturas[c] || []).includes(it)); }
+// Coloca uma assinatura nova nos meses seguintes que já existem.
+function espalharAssinatura(key, card, it) {
+  it.grupo = 'a' + uid(); it.parcela = '';
+  for (const mk of keys().filter(k => k > key)) {
+    const arr = months[mk].data.faturas[card] || (months[mk].data.faturas[card] = []);
+    arr.push({ id: uid(), data: '', descricao: it.descricao, parcela: '', valor: it.valor, quem: it.quem, tipo: 'ASSINATURA', grupo: it.grupo });
+    markDirty(mk);
+  }
+}
+function tirarAssinaturaDepois(key, it) {
+  let n = 0;
+  for (const g of groupRows(it.grupo)) if (g.k > key) { g.arr.splice(g.arr.indexOf(g.it), 1); markDirty(g.k); n++; }
+  return n;
+}
+// Parcelas: alterar data, descrição, valor, quem ou tipo muda a compra em todos os meses.
+// Assinaturas: alterar descrição, valor ou quem muda este mês e os seguintes (os anteriores ficam como foram cobrados).
 function setItem(key, it, field, value) {
   if (field === 'descricao') value = nomeCompleto(value);
-  if (it.grupo && SYNC.includes(field)) for (const g of groupRows(it.grupo)) { g.it[field] = value; markDirty(g.k); }
-  else { it[field] = value; markDirty(key); }
+  if (it.grupo && isAssG(it.grupo) && SYNC.includes(field)) {
+    if (field === 'tipo' && value !== 'ASSINATURA') { const n = tirarAssinaturaDepois(key, it); delete it.grupo; it.tipo = value; if (n) toast(`Deixou de ser assinatura: removida dos ${n} meses seguintes.`); }
+    else if (field === 'data') it.data = value;
+    else { let n = 0; for (const g of groupRows(it.grupo)) if (g.k >= key) { g.it[field] = value; markDirty(g.k); n++; } if (n > 1 && field !== 'tipo') toast(`Assinatura atualizada neste mês e nos ${n - 1} seguintes.`); }
+    markDirty(key);
+  } else if (it.grupo && SYNC.includes(field)) { for (const g of groupRows(it.grupo)) { g.it[field] = value; markDirty(g.k); } }
+  else {
+    it[field] = value; markDirty(key);
+    if (field === 'tipo' && value === 'ASSINATURA' && !parseParc(it.parcela)) { const c = cardOf(key, it); if (c) { espalharAssinatura(key, c, it); const n = keys().filter(k => k > key).length; if (n) toast(`Assinatura copiada para os ${n} meses seguintes.`); } }
+  }
   render();
 }
 // Define em quantas vezes é a compra (n) e qual parcela cai neste mês (k); cria/ajusta/remove as parcelas nos outros meses.
 function setParcelas(key, card, it, n, k) {
+  if (isAssG(it.grupo)) {
+    if (n <= 1) return render();               // assinatura já é mensal
+    tirarAssinaturaDepois(key, it); delete it.grupo;  // vira compra parcelada: sai dos meses seguintes
+  }
   const cur = parseParc(it.parcela);
   if (!k) k = cur && cur.k <= n ? cur.k : 1;
   k = Math.min(k, n);
@@ -235,6 +266,7 @@ function setParcelas(key, card, it, n, k) {
   if (n <= 1) {
     old.filter(g => g.it !== it).forEach(drop);
     it.parcela = ''; delete it.grupo;
+    if (it.tipo === 'ASSINATURA') espalharAssinatura(key, card, it);
     markDirty(key); return render();
   }
   const gid = it.grupo || 'g' + uid();
@@ -263,8 +295,10 @@ function cellParcela(key, card, it) {
   return h('div', { class: 'parc' }, selN, selK);
 }
 function delItemBtn(key, arr, it) {
-  return h('button', { class: 'x', type: 'button', title: it.grupo ? 'Apagar compra (todas as parcelas)' : 'Apagar linha', 'aria-label': 'Apagar', onclick: () => {
-    if (it.grupo) { const gs = groupRows(it.grupo); gs.forEach(g => { g.arr.splice(g.arr.indexOf(g.it), 1); markDirty(g.k); }); if (gs.length > 1) toast(`Compra apagada em ${gs.length} meses.`); }
+  const ass = isAssG(it.grupo);
+  return h('button', { class: 'x', type: 'button', title: ass ? 'Cancelar assinatura (este mês e os seguintes)' : it.grupo ? 'Apagar compra (todas as parcelas)' : 'Apagar linha', 'aria-label': 'Apagar', onclick: () => {
+    if (ass) { const n = tirarAssinaturaDepois(key, it); arr.splice(arr.indexOf(it), 1); markDirty(key); toast(n ? `Assinatura removida deste mês e dos ${n} seguintes.` : 'Assinatura removida deste mês.'); }
+    else if (it.grupo) { const gs = groupRows(it.grupo); gs.forEach(g => { g.arr.splice(g.arr.indexOf(g.it), 1); markDirty(g.k); }); if (gs.length > 1) toast(`Compra apagada em ${gs.length} meses.`); }
     else { arr.splice(arr.indexOf(it), 1); markDirty(key); }
     render();
   } }, '✕');

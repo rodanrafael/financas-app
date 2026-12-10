@@ -41,6 +41,9 @@ Não há etapa de build: é HTML, CSS e JavaScript puros. A única biblioteca ex
 Na coluna **Tipo** diga se é Compra ou Assinatura. Na coluna **Parcelas** escolha em quantas vezes foi a compra (À vista, 2x … 24x) e, ao lado, qual parcela cai naquele mês.
 O site cria, ajusta ou apaga as outras parcelas nos meses seguintes que já existem. Mudar data, descrição, valor, quem ou tipo
 de uma parcela muda a compra inteira, e o ✕ apaga a compra em todos os meses.
+Assinaturas também ficam ligadas entre os meses: mudar o valor, a descrição ou o Quem de uma assinatura muda aquele mês e
+todos os seguintes (os meses anteriores ficam como foram cobrados). Marcar uma linha como Assinatura copia ela para os meses
+seguintes; o ✕ numa assinatura cancela ela daquele mês em diante; trocar uma assinatura para Compra tira ela dos meses seguintes.
 Abreviações conhecidas viram o nome completo ao salvar (ex.: AT PRES → ATACADO DOS PRESENTES).
 
 ## Ordenar as faturas
